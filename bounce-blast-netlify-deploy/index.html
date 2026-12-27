@@ -220,7 +220,7 @@ function startRound(){
  $('overlay').classList.add('hidden');shot=1;total=0;$('runningTotal').textContent='0';resetShot();
 }
 function renderBoards(data){
- const rows=leaderboardMode==='monthly'?data.monthly:data.allTime;
+ const rows=leaderboardMode==='weekly'?data.weekly:data.allTime;
  const host=$('lbRows');
  if(!rows||!rows.length){host.innerHTML='<div class="lbrow"><span>No scores yet. Be the first!</span><span>—</span></div>';return}
  host.innerHTML=rows.map((r,i)=>`<div class="lbrow"><span>${i+1}. ${esc(r.player_name)}</span><strong>${Number(r.score).toLocaleString()}</strong></div>`).join('');
@@ -236,11 +236,11 @@ async function loadBoards(){
 function showLeaderboard(){
  $('overlay').classList.remove('hidden');
  $('intro').innerHTML=`<div id="leaderPanel"><h2>BOUNCE BLAST</h2><p>Leaderboard — top 10 scores</p>
- <div class="lb-tabs"><button id="allTimeTab" class="lbbtn ${leaderboardMode==='allTime'?'':'secondary'}">ALL TIME</button><button id="monthlyTab" class="lbbtn ${leaderboardMode==='monthly'?'':'secondary'}">THIS MONTH</button></div>
+ <div class="lb-tabs"><button id="allTimeTab" class="lbbtn ${leaderboardMode==='allTime'?'':'secondary'}">ALL TIME</button><button id="weeklyTab" class="lbbtn ${leaderboardMode==='weekly'?'':'secondary'}">THIS WEEK</button></div>
  <div id="lbRows"></div><div id="lbStatus" class="lb-status"></div>
  <div style="display:flex;gap:8px;margin-top:14px"><button id="backHome" class="lbbtn secondary" style="flex:1">BACK</button><button id="playFromBoard" class="lbbtn" style="flex:1">PLAY</button></div></div>`;
  $('allTimeTab').onclick=()=>{leaderboardMode='allTime';showLeaderboard()};
- $('monthlyTab').onclick=()=>{leaderboardMode='monthly';showLeaderboard()};
+ $('weeklyTab').onclick=()=>{leaderboardMode='weekly';showLeaderboard()};
  $('backHome').onclick=showHome;
  $('playFromBoard').onclick=startRound;
  loadBoards();
@@ -257,16 +257,16 @@ function showRoundComplete(){
  <input id="playerName" maxlength="20" autocomplete="nickname" placeholder="Your name" />
  <button id="saveScore" class="lbbtn" style="width:100%">SUBMIT SCORE</button>
  <div id="lbStatus" class="lb-status"></div><div id="lbRows"></div>
- <div class="lb-tabs"><button id="allTimeTab" class="lbbtn">ALL TIME</button><button id="monthlyTab" class="lbbtn secondary">THIS MONTH</button></div>
+ <div class="lb-tabs"><button id="allTimeTab" class="lbbtn">ALL TIME</button><button id="weeklyTab" class="lbbtn secondary">THIS WEEK</button></div>
  <div style="display:flex;gap:8px;margin-top:12px"><button id="playAgain" class="lbbtn secondary" style="flex:1">PLAY AGAIN</button><button id="homeBtn" class="lbbtn" style="flex:1">HOME</button></div></div>`;
  $('saveScore').onclick=submitScore;
  $('allTimeTab').onclick=()=>{leaderboardMode='allTime';refreshRoundBoards()};
- $('monthlyTab').onclick=()=>{leaderboardMode='monthly';refreshRoundBoards()};
+ $('weeklyTab').onclick=()=>{leaderboardMode='weekly';refreshRoundBoards()};
  $('playAgain').onclick=startRound;$('homeBtn').onclick=showHome;
 }
 async function refreshRoundBoards(){
  $('allTimeTab').className='lbbtn '+(leaderboardMode==='allTime'?'':'secondary');
- $('monthlyTab').className='lbbtn '+(leaderboardMode==='monthly'?'':'secondary');
+ $('weeklyTab').className='lbbtn '+(leaderboardMode==='weekly'?'':'secondary');
  await loadBoards();
 }
 async function submitScore(){

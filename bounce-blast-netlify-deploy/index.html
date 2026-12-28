@@ -187,13 +187,13 @@ function draw(){
  if(state==='aim'&&aim&&ball){
   const v=launchVector(aim);
   const pts=[];let x=ball.x,y=ball.y,vx=v.vx,vy=v.vy;
-  for(let i=0;i<125;i++){x+=vx*5;y+=vy*5;if(x<4||x>W-4)vx*=-1;if(y<4)vy=Math.abs(vy);pts.push({x,y});if(y>H-3)break}
+  for(let i=0;i<69;i++){x+=vx*5;y+=vy*5;if(x<4||x>W-4)vx*=-1;if(y<4)vy=Math.abs(vy);pts.push({x,y});if(y>H-3)break}
   drawDotted(pts);
  }
 }
 function calculateScore(){return Math.floor((ball.distance/2.4)*ball.bounces)}
-function finish(){
- if(state!=='moving')return;state='done';shotScore=calculateScore();total+=shotScore;roundBest=Math.max(roundBest,total);
+function finish(hitBottom=false){
+ if(state!=='moving')return;state='done';shotScore=hitBottom?0:calculateScore();total+=shotScore;roundBest=Math.max(roundBest,total);
  $('bigScore').textContent=shotScore.toLocaleString();$('runningTotal').textContent=total.toLocaleString();
  $('message').textContent=shotScore.toLocaleString();$('action').textContent=shot===5?'FINISH ROUND':'NEXT SHOT';$('action').style.display='block';$('shotLabel').textContent=`SHOT ${shot} / 5`;draw();
 }
@@ -203,7 +203,7 @@ function tick(){
  if(ball.x<ball.r){ball.x=ball.r;ball.vx=Math.abs(ball.vx);ball.bounces++}
  if(ball.x>W-ball.r){ball.x=W-ball.r;ball.vx=-Math.abs(ball.vx);ball.bounces++}
  if(ball.y<ball.r){ball.y=ball.r;ball.vy=Math.abs(ball.vy);ball.bounces++}
- if(ball.y>=H-2){finish();return}
+ if(ball.y>=H-2){finish(true);return}
  for(const o of obstacles){if(Math.hypot(ball.x-o.x,ball.y-o.y)<ball.r+o.r){finish();return}}
  $('bigScore').textContent=calculateScore().toLocaleString();draw();raf=requestAnimationFrame(tick);
 }

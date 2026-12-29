@@ -72,21 +72,25 @@ canvas{width:100%;height:100%;display:block;touch-action:none}
 (()=>{
 const canvas=document.getElementById('game'),ctx=canvas.getContext('2d'),$=id=>document.getElementById(id);
 let W=360,H=600,dpr=1,shot=1,total=0,ball=null,obstacles=[],aim=null,state='intro',raf=0,trail=[],shotScore=0,roundBest=0;
+let gameMode='classic',dailyDate='',dailySeed=0,dailyPlayerId='',dailyPlayed=false,dailyInfo=null,viewScale=1,viewOffsetX=0,viewOffsetY=0;
 const palette=['#dedfa8','#ffdf24','#e7e8b6'];
-function resize(){const r=canvas.getBoundingClientRect();dpr=Math.min(devicePixelRatio||1,2);W=r.width;H=r.height;canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);if(state==='aim'||state==='done'||state==='intro')draw()}
+function resize(){const r=canvas.getBoundingClientRect();dpr=Math.min(devicePixelRatio||1,2);if(gameMode==='daily'){W=360;H=600;viewScale=Math.min(r.width/W,r.height/H);viewOffsetX=(r.width-W*viewScale)/2;viewOffsetY=(r.height-H*viewScale)/2}else{W=r.width;H=r.height;viewScale=1;viewOffsetX=0;viewOffsetY=0}canvas.width=Math.round(r.width*dpr);canvas.height=Math.round(r.height*dpr);ctx.setTransform(dpr*viewScale,0,0,dpr*viewScale,viewOffsetX*dpr,viewOffsetY*dpr);if(state==='aim'||state==='done'||state==='intro')draw()}
 new ResizeObserver(resize).observe(canvas);
 function rand(a,b){return a+Math.random()*(b-a)}
+function seededRandom(seed){let t=Number(seed)>>>0;return function(){t+=0x6D2B79F5;let x=t;x=Math.imul(x^(x>>>15),x|1);x^=x+Math.imul(x^(x>>>7),x|61);return ((x^(x>>>14))>>>0)/4294967296}}
 function makeLayout(){
  obstacles=[];
+ const random=gameMode==='daily'?seededRandom(dailySeed):Math.random;
+ const randomBetween=(a,b)=>a+random()*(b-a);
  // Each screen protects a different mix of bank-shot shapes. Every layout
  // still has two 4-contact routes plus 5- and 6-contact expert routes.
  const ballR=Math.max(10,W*.026);
  const minR=Math.max(9,W*.026),maxR=Math.min(40,W*.108);
  function obstacleRadius(){
-  const roll=Math.random();
-  if(roll<.22)return rand(W*.082,Math.min(W*.108,40)); // larger blockers
-  if(roll<.66)return rand(W*.052,W*.078);              // medium
-  return rand(minR,W*.047);                            // smaller
+  const roll=random();
+  if(roll<.22)return randomBetween(W*.082,Math.min(W*.108,40)); // larger blockers
+  if(roll<.66)return randomBetween(W*.052,W*.078);              // medium
+  return randomBetween(minR,W*.047);                            // smaller
  }
  function traceRoute(route){
   let x=W/2,y=H-ballR-1;
@@ -131,7 +135,7 @@ function makeLayout(){
  ];
  const styles=shotStyles[(shot-1)%shotStyles.length];
  const targets=[4,4,5,6];
- const preferred=[25,43,34,29].map((v,i)=>v+rand(-7,7));
+ const preferred=[25,43,34,29].map((v,i)=>v+randomBetween(-7,7));
  const routes=targets.map((n,i)=>findRoute(i%2===0?1:-1,n,styles[i],preferred[i]));
  const paths=routes.map(traceRoute);
  // Staggered obstacle field; reserve only the actual ball-width corridors.
@@ -140,9 +144,9 @@ function makeLayout(){
  const cols=5,rows=Math.max(7,Math.ceil(target/cols));
  for(let row=0;row<rows;row++)for(let col=0;col<cols;col++){
   const cellW=W/cols,cellH=(H*.76)/rows;
-  candidates.push({x:cellW*(col+.5)+(Math.random()-.5)*cellW*.42,y:H*.07+cellH*(row+.5)+(Math.random()-.5)*cellH*.38});
+  candidates.push({x:cellW*(col+.5)+(random()-.5)*cellW*.42,y:H*.07+cellH*(row+.5)+(random()-.5)*cellH*.38});
  }
- for(let i=candidates.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[candidates[i],candidates[j]]=[candidates[j],candidates[i]]}
+ for(let i=candidates.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[candidates[i],candidates[j]]=[candidates[j],candidates[i]]}
  for(const pos of candidates){
   if(obstacles.length>=target)break;
   const r=obstacleRadius(),x=Math.max(r+3,Math.min(W-r-3,pos.x)),y=Math.max(r+3,Math.min(H-r-3,pos.y));
@@ -150,20 +154,20 @@ function makeLayout(){
   for(const path of paths){for(let i=0;i<path.points.length;i+=1){const q=path.points[i];if(Math.hypot(x-q.x,y-q.y)<r+ballR+2){clear=false;break}}if(!clear)break}
   if(!clear)continue;
   for(const o of obstacles)if(Math.hypot(x-o.x,y-o.y)<r+o.r+5){clear=false;break}
-  if(clear)obstacles.push({x,y,r,c:palette[Math.floor(Math.random()*palette.length)]});
+  if(clear)obstacles.push({x,y,r,c:palette[Math.floor(random()*palette.length)]});
  }
  let extra=0;
  while(obstacles.length<Math.min(22,target)&&extra<3000){
-  extra++;const r=obstacleRadius(),x=rand(r+3,W-r-3),y=rand(H*.07,H*.83);let clear=true;
+  extra++;const r=obstacleRadius(),x=randomBetween(r+3,W-r-3),y=randomBetween(H*.07,H*.83);let clear=true;
   for(const path of paths){for(let i=0;i<path.points.length;i+=2){const q=path.points[i];if(Math.hypot(x-q.x,y-q.y)<r+ballR+1){clear=false;break}}if(!clear)break}
   if(!clear)continue;
   for(const o of obstacles)if(Math.hypot(x-o.x,y-o.y)<r+o.r+4){clear=false;break}
-  if(clear)obstacles.push({x,y,r,c:palette[Math.floor(Math.random()*palette.length)]});
+  if(clear)obstacles.push({x,y,r,c:palette[Math.floor(random()*palette.length)]});
  }
 }
 function resetShot(){
  cancelAnimationFrame(raf);ball={x:W/2,y:H-3,vx:0,vy:0,r:Math.max(10,W*.026),distance:0,bounces:0};
- aim=null;trail=[];shotScore=0;state='aim';makeLayout();$('bigScore').textContent='0';$('message').textContent='';$('action').style.display='none';$('shotLabel').textContent=`SHOT ${shot} / 5`;draw();
+ aim=null;trail=[];shotScore=0;state='aim';makeLayout();$('bigScore').textContent='0';$('message').textContent='';$('action').style.display='none';$('shotLabel').textContent=gameMode==='daily'?'DAILY SHOT':`SHOT ${shot} / 5`;draw();
 }
 function drawDotted(points){
  if(points.length<2)return;
@@ -195,7 +199,7 @@ function calculateScore(){return Math.floor((ball.distance/2.4)*ball.bounces)}
 function finish(hitBottom=false){
  if(state!=='moving')return;state='done';shotScore=hitBottom?0:calculateScore();total+=shotScore;roundBest=Math.max(roundBest,total);
  $('bigScore').textContent=shotScore.toLocaleString();$('runningTotal').textContent=total.toLocaleString();
- $('message').textContent=shotScore.toLocaleString();$('action').textContent=shot===5?'FINISH ROUND':'NEXT SHOT';$('action').style.display='block';$('shotLabel').textContent=`SHOT ${shot} / 5`;draw();
+ $('message').textContent=shotScore.toLocaleString();$('action').textContent=gameMode==='daily'?'SUBMIT SCORE':(shot===5?'FINISH ROUND':'NEXT SHOT');$('action').style.display='block';$('shotLabel').textContent=gameMode==='daily'?'DAILY SHOT':`SHOT ${shot} / 5`;draw();
 }
 function tick(){
  if(state!=='moving')return;
@@ -207,7 +211,7 @@ function tick(){
  for(const o of obstacles){if(Math.hypot(ball.x-o.x,ball.y-o.y)<ball.r+o.r){finish();return}}
  $('bigScore').textContent=calculateScore().toLocaleString();draw();raf=requestAnimationFrame(tick);
 }
-function pos(e){const r=canvas.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}}
+function pos(e){const r=canvas.getBoundingClientRect();return{x:(e.clientX-r.left-viewOffsetX)/viewScale,y:(e.clientY-r.top-viewOffsetY)/viewScale}}
 canvas.addEventListener('pointerdown',e=>{if(state!=='aim'||!ball)return;e.preventDefault();const p=pos(e);if(Math.hypot(p.x-ball.x,p.y-ball.y)<48){aim=p;canvas.setPointerCapture(e.pointerId);draw()}});
 canvas.addEventListener('pointermove',e=>{if(state==='aim'&&aim){e.preventDefault();const samples=e.getCoalescedEvents?e.getCoalescedEvents():[];aim=pos(samples.length?samples[samples.length-1]:e);draw()}});
 function release(){if(state!=='aim'||!aim)return;const dx=aim.x-ball.x,dy=aim.y-ball.y,len=Math.hypot(dx,dy),pointer=aim;aim=null;if(len<12){draw();return}const v=launchVector(pointer);ball.vx=v.vx*3.8;ball.vy=v.vy*3.8;state='moving';trail=[{x:ball.x,y:ball.y}];raf=requestAnimationFrame(tick);draw()}
@@ -217,7 +221,44 @@ const api='/.netlify/functions/scores';
 let leaderboardMode='allTime';
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function startRound(){
- $('overlay').classList.add('hidden');shot=1;total=0;$('runningTotal').textContent='0';resetShot();
+ gameMode='classic';resize();$('overlay').classList.add('hidden');shot=1;total=0;$('runningTotal').textContent='0';resetShot();
+}
+function getDailyPlayerId(){
+ let id=localStorage.getItem('bounceBlastDailyPlayerId');
+ if(!id){id=(crypto.randomUUID?crypto.randomUUID():('bb-'+Date.now()+'-'+Math.random().toString(36).slice(2)));localStorage.setItem('bounceBlastDailyPlayerId',id)}
+ return id;
+}
+const dailyApi='/.netlify/functions/daily-challenge';
+async function openDailyChallenge(){
+ $('overlay').classList.remove('hidden');$('intro').innerHTML=`<div id="leaderPanel"><h2>DAILY SHOT</h2><p>Loading today's challenge…</p></div>`;
+ try{
+  dailyPlayerId=getDailyPlayerId();
+  const res=await fetch(dailyApi+'?player_id='+encodeURIComponent(dailyPlayerId),{cache:'no-store'});
+  if(!res.ok)throw new Error();
+  dailyInfo=await res.json();dailyDate=dailyInfo.date;dailySeed=dailyInfo.seed;dailyPlayed=!!dailyInfo.played;showDailyIntro();
+ }catch(e){$('intro').innerHTML='<div id="leaderPanel"><h2>DAILY SHOT</h2><p>Daily challenge unavailable. Please try again.</p><button id="dailyBack" class="lbbtn secondary">BACK</button></div>';$('dailyBack').onclick=showHome}
+}
+function showDailyIntro(){
+ const dateLabel=new Date(dailyDate+'T12:00:00').toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'});
+ $('overlay').classList.remove('hidden');
+ $('intro').innerHTML=`<div id="leaderPanel"><h2>DAILY SHOT</h2><p>${dateLabel}</p><p>One board. One shot. One chance. Everyone gets the same daily layout. Your score is ranked on its own leaderboard.</p>${dailyPlayed?'<p><b>You have already used today’s shot.</b></p>':'<button id="playDaily" class="lbbtn" style="width:100%">PLAY TODAY’S SHOT</button>'}<div class="lb-tabs"><button id="dailyBoardRefresh" class="lbbtn secondary" style="width:100%">DAILY LEADERBOARD</button></div><div id="dailyRows"></div><div id="dailyStatus" class="lb-status"></div><button id="dailyBack" class="lbbtn secondary" style="width:100%;margin-top:10px">BACK</button></div>`;
+ if(!dailyPlayed)$('playDaily').onclick=startDailyShot;
+ $('dailyBoardRefresh').onclick=loadDailyBoard;$('dailyBack').onclick=showHome;loadDailyBoard();
+}
+async function loadDailyBoard(){
+ const host=$('dailyRows');if(!host)return;host.innerHTML='<div class="lbrow">Loading…</div>';
+ try{
+  const res=await fetch(dailyApi+'?player_id='+encodeURIComponent(dailyPlayerId),{cache:'no-store'});if(!res.ok)throw new Error();
+  const data=await res.json();dailyInfo=data;dailyPlayed=!!data.played;
+  host.innerHTML=data.leaderboard.length?data.leaderboard.map((r,i)=>`<div class="lbrow"><span>${i+1}. ${esc(r.player_name)}</span><strong>${Number(r.score).toLocaleString()}</strong></div>`).join(''):'<div class="lbrow"><span>No scores yet. Be first!</span><span>—</span></div>';
+  if($('dailyStatus'))$('dailyStatus').textContent=dailyPlayed?'Your attempt is already recorded for today.':'';
+  if(dailyPlayed&&$('playDaily'))$('playDaily').remove();
+ }catch(e){host.innerHTML='<div class="lbrow">Leaderboard unavailable.</div>'}
+}
+async function startDailyShot(){
+ if(dailyPlayed)return;const btn=$('playDaily');if(btn){btn.disabled=true;btn.textContent='STARTING…'}
+ try{const res=await fetch(dailyApi,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'start',player_id:dailyPlayerId,challenge_date:dailyDate})});const data=await res.json();if(!res.ok)throw new Error(data.error||'Could not start daily shot');dailyPlayed=true;gameMode='daily';resize();shot=1;total=0;$('runningTotal').textContent='0';$('overlay').classList.add('hidden');resetShot();}
+ catch(e){if(btn){btn.disabled=false;btn.textContent='PLAY TODAY\'S SHOT'}const status=$('dailyStatus');if(status)status.textContent=e.message||'Could not start today\'s shot.'}
 }
 function renderBoards(data){
  const rows=leaderboardMode==='weekly'?data.weekly:data.allTime;
@@ -246,9 +287,20 @@ function showLeaderboard(){
  loadBoards();
 }
 function showHome(){
+ gameMode='classic';resize();$('overlay').classList.remove('hidden');
+ $('intro').innerHTML=`<h1>BOUNCE BLAST</h1><p>Five shots. Aim by touching the black ball and sliding in the direction you want it to travel. Bounce off the walls, avoid the circles, and score as many points as you can. Don't hit the bottom.</p><button id="start">CLASSIC GAME</button><div style="height:10px"></div><button id="dailyChallenge" class="lbbtn" style="width:100%">DAILY CHALLENGE · ONE SHOT</button><div style="height:10px"></div><button id="homeLeaderboard" class="lbbtn secondary">LEADERBOARD</button>`;
+ $('start').onclick=startRound;$('dailyChallenge').onclick=openDailyChallenge;$('homeLeaderboard').onclick=showLeaderboard;
+}
+function showDailyComplete(){
  $('overlay').classList.remove('hidden');
- $('intro').innerHTML=`<h1>BOUNCE BLAST</h1><p>Five shots. Aim by touching the black ball and sliding in the direction you want it to travel. Bounce off the walls, avoid the circles, and score as many points as you can. Don't hit the bottom.</p><button id="start">PLAY</button><div style="height:10px"></div><button id="homeLeaderboard" class="lbbtn secondary">LEADERBOARD</button>`;
- $('start').onclick=startRound;$('homeLeaderboard').onclick=showLeaderboard;
+ $('intro').innerHTML=`<div id="leaderPanel"><h2>DAILY SHOT COMPLETE</h2><p>Your score: <b>${total.toLocaleString()}</b></p><p>Enter your name to submit your one daily attempt.</p><input id="playerName" maxlength="20" autocomplete="nickname" placeholder="Your name"/><button id="saveDailyScore" class="lbbtn" style="width:100%">SUBMIT DAILY SCORE</button><div id="dailyStatus" class="lb-status"></div><div id="dailyRows"></div><button id="dailyHome" class="lbbtn secondary" style="width:100%;margin-top:12px">HOME</button></div>`;
+ $('saveDailyScore').onclick=submitDailyScore;$('dailyHome').onclick=showHome;loadDailyBoard();
+}
+async function submitDailyScore(){
+ const name=$('playerName').value.trim();if(!name){$('dailyStatus').textContent='Please enter a name.';return}
+ const btn=$('saveDailyScore');btn.disabled=true;btn.textContent='SUBMITTING…';
+ try{const res=await fetch(dailyApi,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'submit',player_id:dailyPlayerId,challenge_date:dailyDate,player_name:name,score:total})});const data=await res.json();if(!res.ok)throw new Error(data.error||'Could not save score');dailyPlayed=true;$('dailyStatus').textContent='Daily score saved!';$('playerName').disabled=true;btn.textContent='SCORE SUBMITTED';await loadDailyBoard();}
+ catch(e){$('dailyStatus').textContent=e.message||'Could not save score. Please try again.';btn.disabled=false;btn.textContent='SUBMIT DAILY SCORE'}
 }
 function showRoundComplete(){
  $('overlay').classList.remove('hidden');
@@ -282,8 +334,8 @@ async function submitScore(){
  }catch(e){$('lbStatus').textContent='Could not save score. Check your connection and try again.';btn.disabled=false;btn.textContent='SUBMIT SCORE'}
 }
 $('start').onclick=startRound;$('homeLeaderboard').onclick=showLeaderboard;
-$('action').onclick=()=>{if(shot===5){showRoundComplete();return}shot++;resetShot()};
-$('undo').onclick=()=>{if(state==='aim'||state==='done')resetShot()};
+$('action').onclick=()=>{if(gameMode==='daily'){showDailyComplete();return}if(shot===5){showRoundComplete();return}shot++;resetShot()};
+$('undo').onclick=()=>{if(gameMode==='daily'&&state==='done')return;if(state==='aim'||state==='done')resetShot()};
 resize();
 })();
 </script>

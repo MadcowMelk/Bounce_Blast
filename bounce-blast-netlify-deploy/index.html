@@ -336,7 +336,7 @@ async function submitScore(){
 $('start').onclick=startRound;$('homeLeaderboard').onclick=showLeaderboard;
 $('action').onclick=()=>{if(gameMode==='daily'){showDailyComplete();return}if(shot===5){showRoundComplete();return}shot++;resetShot()};
 $('undo').onclick=()=>{if(gameMode==='daily'&&state==='done')return;if(state==='aim'||state==='done')resetShot()};
-resize();
+showHome(); resize();
 })();
 </script>
 </body></html>

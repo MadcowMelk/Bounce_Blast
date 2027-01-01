@@ -31,14 +31,14 @@ exports.handler = async (event) => {
       "Content-Type": "application/json"
     };
 
-    // GET: Retrieve both leaderboards
+    // GET: Leaderboards and optional player statistics
     if (event.httpMethod === "GET") {
       const weekStart = new Date(
         Date.now() - 7 * 24 * 60 * 60 * 1000
       ).toISOString();
 
       const select =
-        "select=player_name,score,created_at&order=score.desc,created_at.asc&limit=10";
+        "select=player_name,player_id,custom_tag,score,created_at&order=score.desc,created_at.asc&limit=10";
 
       const [allResponse, weeklyResponse] = await Promise.all([
         fetch(`${base}/rest/v1/scores?${select}`, {
@@ -65,13 +65,88 @@ exports.handler = async (event) => {
       const allTime = await allResponse.json();
       const weekly = await weeklyResponse.json();
 
+      const playerId = String(
+        event.queryStringParameters?.player_id || ""
+      ).trim();
+
+      let playerStats = null;
+
+      if (playerId) {
+        const playerUrl =
+          `${base}/rest/v1/scores?` +
+          `select=score,created_at&` +
+          `player_id=eq.${encodeURIComponent(playerId)}&` +
+          `order=created_at.desc&limit=10000`;
+
+        const rankingUrl =
+          `${base}/rest/v1/scores?` +
+          `select=player_id,score&` +
+          `player_id=not.is.null&limit=10000`;
+
+        const [playerResponse, rankingResponse] =
+          await Promise.all([
+            fetch(playerUrl, { headers: supabaseHeaders }),
+            fetch(rankingUrl, { headers: supabaseHeaders })
+          ]);
+
+        if (!playerResponse.ok || !rankingResponse.ok) {
+          return reply(502, {
+            error: "Unable to retrieve player statistics"
+          });
+        }
+
+        const playerScores = await playerResponse.json();
+        const rankingScores = await rankingResponse.json();
+
+        if (playerScores.length) {
+          const personalBest = Math.max(
+            ...playerScores.map(row => Number(row.score))
+          );
+
+          const bestByPlayer = new Map();
+
+          for (const row of rankingScores) {
+            const id = row.player_id;
+            const score = Number(row.score);
+
+            if (
+              !bestByPlayer.has(id) ||
+              score > bestByPlayer.get(id)
+            ) {
+              bestByPlayer.set(id, score);
+            }
+          }
+
+          const sortedBests = [...bestByPlayer.values()]
+            .sort((a, b) => b - a);
+
+          const position =
+            sortedBests.findIndex(score => score === personalBest) + 1;
+
+          playerStats = {
+            gamesPlayed: playerScores.length,
+            personalBest,
+            latestScore: Number(playerScores[0].score),
+            leaderboardPosition: position || null
+          };
+        } else {
+          playerStats = {
+            gamesPlayed: 0,
+            personalBest: 0,
+            latestScore: 0,
+            leaderboardPosition: null
+          };
+        }
+      }
+
       return reply(200, {
         allTime,
-        weekly
+        weekly,
+        playerStats
       });
     }
 
-    // POST: Save a score
+    // POST: Save a completed game score
     if (event.httpMethod === "POST") {
       let input;
 
@@ -85,10 +160,26 @@ exports.handler = async (event) => {
         .trim()
         .slice(0, 20);
 
+      const player_id = String(input.player_id || "")
+        .trim()
+        .slice(0, 100);
+
+      const custom_tag = Array.from(
+        String(input.custom_tag || "").trim()
+      ).slice(0, 10).join("");
+
       const score = Number(input.score);
 
       if (!player_name) {
-        return reply(400, { error: "Player name is required" });
+        return reply(400, {
+          error: "Player name is required"
+        });
+      }
+
+      if (!player_id) {
+        return reply(400, {
+          error: "Player ID is required"
+        });
       }
 
       if (
@@ -96,7 +187,9 @@ exports.handler = async (event) => {
         score < 0 ||
         score > 1000000000
       ) {
-        return reply(400, { error: "Invalid score" });
+        return reply(400, {
+          error: "Invalid score"
+        });
       }
 
       const saveResponse = await fetch(
@@ -109,6 +202,8 @@ exports.handler = async (event) => {
           },
           body: JSON.stringify({
             player_name,
+            player_id,
+            custom_tag,
             score
           })
         }
@@ -124,7 +219,9 @@ exports.handler = async (event) => {
       return reply(201, { ok: true });
     }
 
-    return reply(405, { error: "Method not allowed" });
+    return reply(405, {
+      error: "Method not allowed"
+    });
 
   } catch (error) {
     return reply(500, {

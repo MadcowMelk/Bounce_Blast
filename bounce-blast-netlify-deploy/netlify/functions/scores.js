@@ -1,133 +1,101 @@
 
+// Netlify Function: BOUNCE BLAST leaderboard and player statistics
+// Required environment variables: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
+
 const headers = {
   "Content-Type": "application/json",
   "Cache-Control": "no-store"
 };
 
-function reply(statusCode, body) {
+const reply = (statusCode, body) => ({
+  statusCode,
+  headers,
+  body: JSON.stringify(body)
+});
+
+function supabaseHeaders(extra = {}) {
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  if (!process.env.SUPABASE_URL || !key) {
+    throw new Error("Missing Supabase environment variables");
+  }
+
   return {
-    statusCode,
-    headers,
-    body: JSON.stringify(body)
+    apikey: key,
+    Authorization: `Bearer ${key}`,
+    "Content-Type": "application/json",
+    ...extra
   };
 }
 
+async function readRows(url) {
+  const response = await fetch(url, {
+    headers: supabaseHeaders()
+  });
+
+  if (!response.ok) {
+    throw new Error(`Supabase query failed: ${await response.text()}`);
+  }
+
+  return response.json();
+}
+
 exports.handler = async (event) => {
-  try {
-    const supabaseUrl = process.env.SUPABASE_URL;
-    const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-    if (!supabaseUrl || !supabaseKey) {
-      return reply(500, {
-        error: "Missing Supabase environment variables"
-      });
-    }
-
-    const base = supabaseUrl.replace(/\/$/, "");
-
-    const supabaseHeaders = {
-      apikey: supabaseKey,
-      Authorization: `Bearer ${supabaseKey}`,
-      "Content-Type": "application/json"
+  if (event.httpMethod === "OPTIONS") {
+    return {
+      statusCode: 204,
+      headers,
+      body: ""
     };
+  }
 
-    // GET: Leaderboards and optional player statistics
+  try {
+    const base = process.env.SUPABASE_URL.replace(/\/$/, "");
+
     if (event.httpMethod === "GET") {
-      const weekStart = new Date(
-        Date.now() - 7 * 24 * 60 * 60 * 1000
-      ).toISOString();
-
-      const select =
-        "select=player_name,player_id,custom_tag,score,created_at&order=score.desc,created_at.asc&limit=10";
-
-      const [allResponse, weeklyResponse] = await Promise.all([
-        fetch(`${base}/rest/v1/scores?${select}`, {
-          headers: supabaseHeaders
-        }),
-
-        fetch(
-          `${base}/rest/v1/scores?${select}&created_at=gte.${encodeURIComponent(weekStart)}`,
-          { headers: supabaseHeaders }
-        )
-      ]);
-
-      if (!allResponse.ok || !weeklyResponse.ok) {
-        const errorDetails = !allResponse.ok
-          ? await allResponse.text()
-          : await weeklyResponse.text();
-
-        return reply(502, {
-          error: "Unable to retrieve leaderboard",
-          details: errorDetails
-        });
-      }
-
-      const allTime = await allResponse.json();
-      const weekly = await weeklyResponse.json();
-
       const playerId = String(
         event.queryStringParameters?.player_id || ""
       ).trim();
 
+      const weekStart = new Date(
+        Date.now() - 7 * 24 * 60 * 60 * 1000
+      ).toISOString();
+
+      const columns = "select=player_name,custom_tag,score,created_at";
+      const order = "&order=score.desc,created_at.asc&limit=10";
+
+      const [allTime, weekly] = await Promise.all([
+        readRows(`${base}/rest/v1/scores?${columns}${order}`),
+        readRows(
+          `${base}/rest/v1/scores?${columns}${order}&created_at=gte.${encodeURIComponent(weekStart)}`
+        )
+      ]);
+
       let playerStats = null;
 
-      if (playerId) {
-        const playerUrl =
-          `${base}/rest/v1/scores?` +
-          `select=score,created_at&` +
-          `player_id=eq.${encodeURIComponent(playerId)}&` +
-          `order=created_at.desc&limit=10000`;
+      if (playerId && playerId.length <= 100) {
+        const encodedId = encodeURIComponent(playerId);
 
-        const rankingUrl =
-          `${base}/rest/v1/scores?` +
-          `select=player_id,score&` +
-          `player_id=not.is.null&limit=10000`;
+        const playerRows = await readRows(
+          `${base}/rest/v1/scores?select=score,created_at&player_id=eq.${encodedId}&order=created_at.desc&limit=1000`
+        );
 
-        const [playerResponse, rankingResponse] =
-          await Promise.all([
-            fetch(playerUrl, { headers: supabaseHeaders }),
-            fetch(rankingUrl, { headers: supabaseHeaders })
-          ]);
-
-        if (!playerResponse.ok || !rankingResponse.ok) {
-          return reply(502, {
-            error: "Unable to retrieve player statistics"
-          });
-        }
-
-        const playerScores = await playerResponse.json();
-        const rankingScores = await rankingResponse.json();
-
-        if (playerScores.length) {
+        if (playerRows.length) {
           const personalBest = Math.max(
-            ...playerScores.map(row => Number(row.score))
+            ...playerRows.map(row => Number(row.score) || 0)
           );
 
-          const bestByPlayer = new Map();
+          const latestScore = Number(playerRows[0].score) || 0;
 
-          for (const row of rankingScores) {
-            const id = row.player_id;
-            const score = Number(row.score);
-
-            if (
-              !bestByPlayer.has(id) ||
-              score > bestByPlayer.get(id)
-            ) {
-              bestByPlayer.set(id, score);
-            }
-          }
-
-          const sortedBests = [...bestByPlayer.values()]
-            .sort((a, b) => b - a);
-
-          const position =
-            sortedBests.findIndex(score => score === personalBest) + 1;
+          const higherRows = await readRows(
+            `${base}/rest/v1/scores?select=id&score=gt.${personalBest}&limit=1000`
+          );
 
           playerStats = {
-            gamesPlayed: playerScores.length,
+            gamesPlayed: playerRows.length,
             personalBest,
-            latestScore: Number(playerScores[0].score),
-            leaderboardPosition: position || null
+            latestScore,
+            leaderboardPosition: higherRows.length + 1
           };
         } else {
           playerStats = {
@@ -146,39 +114,40 @@ exports.handler = async (event) => {
       });
     }
 
-    // POST: Save a completed game score
     if (event.httpMethod === "POST") {
       let input;
 
       try {
         input = JSON.parse(event.body || "{}");
       } catch {
-        return reply(400, { error: "Invalid JSON" });
+        return reply(400, {
+          error: "Invalid JSON"
+        });
       }
 
-      const player_name = String(input.player_name || "")
-        .trim()
-        .slice(0, 20);
+      const player_name = String(
+        input.player_name || ""
+      ).trim().slice(0, 20);
 
-      const player_id = String(input.player_id || "")
-        .trim()
-        .slice(0, 100);
+      const player_id = String(
+        input.player_id || ""
+      ).trim();
 
-      const custom_tag = Array.from(
-        String(input.custom_tag || "").trim()
-      ).slice(0, 10).join("");
+      const custom_tag = String(
+        input.custom_tag || ""
+      ).trim().slice(0, 10);
 
       const score = Number(input.score);
 
       if (!player_name) {
         return reply(400, {
-          error: "Player name is required"
+          error: "A player name is required"
         });
       }
 
-      if (!player_id) {
+      if (player_id.length < 8 || player_id.length > 100) {
         return reply(400, {
-          error: "Player ID is required"
+          error: "Invalid player identifier"
         });
       }
 
@@ -192,14 +161,13 @@ exports.handler = async (event) => {
         });
       }
 
-      const saveResponse = await fetch(
+      const response = await fetch(
         `${base}/rest/v1/scores`,
         {
           method: "POST",
-          headers: {
-            ...supabaseHeaders,
-            Prefer: "return=minimal"
-          },
+          headers: supabaseHeaders({
+            Prefer: "return=representation"
+          }),
           body: JSON.stringify({
             player_name,
             player_id,
@@ -209,14 +177,19 @@ exports.handler = async (event) => {
         }
       );
 
-      if (!saveResponse.ok) {
+      if (!response.ok) {
         return reply(502, {
-          error: "Unable to save score",
-          details: await saveResponse.text()
+          error: "Supabase could not save the score",
+          detail: await response.text()
         });
       }
 
-      return reply(201, { ok: true });
+      const savedRows = await response.json();
+
+      return reply(201, {
+        ok: true,
+        score: savedRows[0] || null
+      });
     }
 
     return reply(405, {
